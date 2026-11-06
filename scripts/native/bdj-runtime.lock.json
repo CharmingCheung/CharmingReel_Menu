@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "status": "experimental-not-for-packaging",
+  "ndk": "27.2.12479018",
+  "api": 24,
+  "sources": {
+    "jdk": {
+      "repository": "https://github.com/openjdk/jdk17u",
+      "commit": "e8adc958475b92b9f251145c6ce20532be16d806",
+      "version": "17.0.21+9",
+      "archive": "bdj-openjdk17-e8adc958.tar.gz",
+      "sha256": "d2016165de06de067b961f4a90460d438161a6129151ad5757c27e0219a24ef5",
+      "license": "Retain OpenJDK LICENSE, ASSEMBLY_EXCEPTION and per-module legal files; GPL-2.0 with library Classpath exceptions as applicable."
+    },
+    "android": {
+      "repository": "https://github.com/AngelAuraMC/angelauramc-openjdk-build",
+      "commit": "4527b5a73dcf3f890b45eab4c6a91651ea28a5ea",
+      "archive": "bdj-android-4527b5a7.tar.gz",
+      "sha256": "761ddec8724467c051fc87de25467c8e2eba0f34a00123b2c9ea8d0daa003ec1",
+      "license": "Preserve upstream Android patch attribution and original source notices; distribution review pending."
+    }
+  }
+}

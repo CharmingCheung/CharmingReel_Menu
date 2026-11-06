@@ -1,0 +1,40 @@
+{
+  "schema": 2,
+  "ndk": "27.2.12479018",
+  "abis": [
+    "arm64-v8a",
+    "armeabi-v7a"
+  ],
+  "sources": {
+    "freetype2": {
+      "url": "https://codeload.github.com/freetype/freetype/tar.gz/42608f77f20749dd6ddc9e0536788eaad70ea4b5",
+      "sha256": "68ce87bb59ea209eb7350f41a94a27519ce16b37011b475a1e62d4abee154b66",
+      "license": "FTL or GPL-2.0-only"
+    },
+    "freetype-dlg": {
+      "url": "https://codeload.github.com/nyorain/dlg/tar.gz/72dfcc858c040c54a6a0b88fcb7e70ee186d3167",
+      "sha256": "f46472bea5854cf3c738f0e7aea90d7b0645629ec78fdf7a67bf7696955e7446",
+      "license": "MIT"
+    },
+    "libbluray": {
+      "url": "https://download.videolan.org/pub/videolan/libbluray/1.3.4/libbluray-1.3.4.tar.bz2",
+      "sha256": "478ffd68a0f5dde8ef6ca989b7f035b5a0a22c599142e5cd3ff7b03bbebe5f2b",
+      "license": "LGPL-2.1-or-later"
+    },
+    "libudfread": {
+      "url": "https://download.videolan.org/pub/videolan/libudfread/libudfread-1.1.2.tar.bz2",
+      "sha256": "d5946f19b27288ce0911eb11fe583c136767421220ece3bafc96245efd208915",
+      "license": "LGPL-2.1-or-later"
+    },
+    "libdvdread": {
+      "url": "https://download.videolan.org/pub/videolan/libdvdread/6.1.3/libdvdread-6.1.3.tar.bz2",
+      "sha256": "ce35454997a208cbe50e91232f0e73fb1ac3471965813a13b8730a8f18a15369",
+      "license": "GPL-2.0-or-later"
+    },
+    "libdvdnav": {
+      "url": "https://download.videolan.org/pub/videolan/libdvdnav/6.1.1/libdvdnav-6.1.1.tar.bz2",
+      "sha256": "c191a7475947d323ff7680cf92c0fb1be8237701885f37656c64d04e98d18d48",
+      "license": "GPL-2.0-or-later"
+    }
+  }
+}

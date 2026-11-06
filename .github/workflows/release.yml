@@ -1,0 +1,80 @@
+name: Build disc menu library
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.17+10'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.2.12479018'
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config ninja-build cmake ant zip unzip
+      - name: Test release archive boundaries
+        run: python3 -B scripts/test_release_dependency.py
+      - uses: actions/cache@v4
+        with:
+          path: vendor-local/downloads
+          key: menu-sources-${{ hashFiles('scripts/native/sources.lock.json') }}
+      - name: Build only menu libraries and host bridge
+        run: >-
+          python3 scripts/build_menu.py --abi '${{ matrix.abi }}'
+          --ndk "$ANDROID_HOME/ndk/27.2.12479018" --boot-jdk "$JAVA_HOME"
+          --work-dir vendor-local/menu --cache-dir vendor-local/downloads
+      - name: Package with pinned runtime Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          NATIVE_RELEASE_TOKEN: ${{ secrets.NATIVE_RELEASE_TOKEN }}
+        run: |
+          test -n "$NATIVE_RELEASE_TOKEN" || { echo 'Configure NATIVE_RELEASE_TOKEN with Contents: Read on CharmingReel_Menu_BD_J'; exit 1; }
+          python3 scripts/export_menu.py --abi '${{ matrix.abi }}' --ndk "$ANDROID_HOME/ndk/27.2.12479018" --work-dir vendor-local/menu --output out
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        with:
+          name: menu-${{ matrix.abi }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: menu-*
+          merge-multiple: true
+          path: out
+      - name: Publish menu version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd out
+          sha256sum *.tar.gz *.json > SHA256SUMS.txt
+          gh release create "$TAG" ./* --target "$COMMIT" --title "Disc menu $TAG" --prerelease --notes 'Experimental DVD/HDMV/BD-J host, protocol v4. Contains the explicitly locked Android JVM runtime. Full real-disc menu acceptance remains separate.'
