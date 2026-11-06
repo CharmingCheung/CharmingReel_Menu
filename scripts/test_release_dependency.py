@@ -10,9 +10,14 @@ import release_dependency as rd
 
 
 def lock():
+    runtime={'schema':1,'component':'bdj-runtime','repository':'example/runtime','tag':'v1.0.0','source_commit':'a'*40,
+        'abis':{abi:{'schema':1,'component':'bdj-runtime','abi':abi,'source_commit':'a'*40,'ndk':'27.2.12479018','api':24,
+          'asset':f'bdj-runtime-{abi}.tar.gz','sha256':'b'*64,'source_lock_sha256':'e'*64,'builder_sha256':'f'*64} for abi in rd.ABIS}}
     return {'schema':1,'component':'menu','repository':'example/menu','tag':'v1.0.0','source_commit':'a'*40,
-        'abis':{abi:{'abi':abi,'source_commit':'a'*40,'ndk':'27.2.12479018','api':24,'protocol':4,
-          'asset':f'menu-{abi}.tar.gz','sha256':'b'*64,'manifest_sha256':'c'*64,'runtime_zip_sha256':'d'*64} for abi in rd.ABIS}}
+        'abis':{abi:{'schema':1,'component':'menu','abi':abi,'source_commit':'a'*40,'ndk':'27.2.12479018','api':24,'protocol':4,
+          'asset':f'menu-{abi}.tar.gz','sha256':'b'*64,'manifest_sha256':'c'*64,'runtime_zip_sha256':'d'*64,
+          'source_lock_sha256':'e'*64,'platform_lock_sha256':'f'*64,'runtime_dependency':runtime} for abi in rd.ABIS}}
+
 
 
 class ReleaseChecks(unittest.TestCase):

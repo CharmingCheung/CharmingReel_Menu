@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -43,7 +42,21 @@ def validate(lock):
             raise ValueError('Native Release ABI/source mismatch')
         if spec.get('ndk') != '27.2.12479018' or spec.get('api') != 24:
             raise ValueError('Unsupported native toolchain contract')
+        if spec.get('schema') != 1 or spec.get('component') != lock['component']:
+            raise ValueError('Release descriptor schema/component mismatch')
+        required_digests = ['source_lock_sha256']
+        if lock['component'] == 'bdj-runtime':
+            required_digests.append('builder_sha256')
+        else:
+            required_digests.append('platform_lock_sha256')
+        for name in required_digests:
+            if not re.fullmatch(r'[0-9a-f]{64}', spec.get(name, '')):
+                raise ValueError('Missing source/platform/builder identity')
         if lock['component'] == 'menu':
+            runtime = spec.get('runtime_dependency', {})
+            if runtime.get('component') != 'bdj-runtime':
+                raise ValueError('Menu requires a pinned JVM dependency')
+            validate(runtime)
             if spec.get('protocol') != 4:
                 raise ValueError('Unsupported menu transport protocol')
             for name in ('manifest_sha256', 'runtime_zip_sha256'):

@@ -53,8 +53,9 @@ def inspect_bundle(manifest, archive_bytes, abi):
         raise ValueError("Probe/debug payload in bundled runtime")
     records = json.loads(payload["provenance.json"])
     for name in ("runtime", "disc", "bridge", "dependencies", "dvd"):
-        lock = ROOT / "scripts/native" / ("bdj-runtime.lock.json" if name in ("runtime", "bridge") else "sources.lock.json")
-        if records[name]["abi"] != abi or records[name]["source_lock_sha256"] != hashlib.sha256(lock.read_bytes()).hexdigest():
+        expected = (json.loads((ROOT / "dependencies/bdj-runtime.lock.json").read_text())["abis"][abi]["source_lock_sha256"]
+                    if name == "runtime" else hashlib.sha256((ROOT / "scripts/native" / ("menu-platform.lock.json" if name == "bridge" else "sources.lock.json")).read_bytes()).hexdigest())
+        if records[name]["abi"] != abi or records[name]["source_lock_sha256"] != expected:
             raise ValueError("Bundled source provenance mismatch")
     # Refuse silently shipping an old local menu bundle after C/header edits.
     for name, builder in (("disc", "build_bdj_disc.py"), ("bridge", "build_bdj_probe.py"), ("dvd", "build_dvd_menu.py")):

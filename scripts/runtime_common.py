@@ -10,7 +10,7 @@ import tarfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK = ROOT / "scripts/native/bdj-runtime.lock.json"
+LOCK = ROOT / "scripts/native/menu-platform.lock.json"
 ABIS = {"arm64-v8a": ("aarch64-linux-android", "aarch64"),
         "armeabi-v7a": ("armv7a-linux-androideabi", "arm")}
 

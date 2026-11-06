@@ -34,7 +34,7 @@ def package(args):
 
     def record(name, path, lock):
         data = json.loads(path.read_text())
-        if data.get("abi") != args.abi or data.get("source_lock_sha256") != digest(lock):
+        if data.get("abi") != args.abi or data.get("source_lock_sha256") != (digest(lock) if isinstance(lock, Path) else lock):
             raise ValueError(f"{name} ABI/source lock mismatch")
         records[name] = data
         return data
@@ -47,7 +47,8 @@ def package(args):
             raise ValueError(f"Build inventory checksum mismatch: {name}")
         payload[name] = content
 
-    runtime = record("runtime", args.runtime_provenance, ROOT / "scripts/native/bdj-runtime.lock.json")
+    runtime_lock = json.loads((ROOT / "dependencies/bdj-runtime.lock.json").read_text())
+    runtime = record("runtime", args.runtime_provenance, runtime_lock["abis"][args.abi]["source_lock_sha256"])
     # Early source-traced images still request X11 or lack the AWT field-cache
     # initializers needed by BDToolkit. Inventory/ELF checks alone cannot detect this.
     required_awt = {
@@ -62,7 +63,7 @@ def package(args):
         raise ValueError("Runtime lacks Android BD-J AWT compatibility patches: " +
                          ", ".join(sorted(required_awt - applied)))
     disc = record("disc", args.disc_provenance, ROOT / "scripts/native/sources.lock.json")
-    bridge = record("bridge", args.bridge_dir / "provenance.json", ROOT / "scripts/native/bdj-runtime.lock.json")
+    bridge = record("bridge", args.bridge_dir / "provenance.json", ROOT / "scripts/native/menu-platform.lock.json")
     dependencies = record("dependencies", args.dependencies_dir / "provenance.json", ROOT / "scripts/native/sources.lock.json")
     # Keep the original build records even when a later builder revision exists.
     # Their hashes identify the exact historical builder; never relabel an old image.
@@ -206,8 +207,9 @@ def import_bundle(args):
     records = json.loads(payload["provenance.json"])
     for name in ("runtime", "disc", "bridge", "dependencies", "dvd"):
         record = records[name]
-        lock = ROOT / "scripts/native" / ("bdj-runtime.lock.json" if name in ("runtime", "bridge") else "sources.lock.json")
-        if record.get("abi") != args.abi or record.get("source_lock_sha256") != digest(lock):
+        expected = (json.loads((ROOT / "dependencies/bdj-runtime.lock.json").read_text())["abis"][args.abi]["source_lock_sha256"]
+                    if name == "runtime" else digest(ROOT / "scripts/native" / ("menu-platform.lock.json" if name == "bridge" else "sources.lock.json")))
+        if record.get("abi") != args.abi or record.get("source_lock_sha256") != expected:
             raise ValueError("Source provenance differs: " + name)
     # Unlike the frozen JVM image, the menu libraries/bridge must match today's recipe.
     for name, builder in (("disc", "build_bdj_disc.py"), ("bridge", "build_bdj_probe.py"), ("dvd", "build_dvd_menu.py")):

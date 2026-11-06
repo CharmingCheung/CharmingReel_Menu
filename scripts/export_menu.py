@@ -43,7 +43,8 @@ def main():
     metadata={'schema':1,'component':'menu','abi':args.abi,'ndk':'27.2.12479018','api':24,'protocol':4,
         'source_commit':commit,'asset':name,'sha256':digest(args.output/name),
         'manifest_sha256':digest(bundle/'manifest.json'),'runtime_zip_sha256':digest(bundle/'runtime.zip'),
-        'runtime_dependency':lock,'source_lock_sha256':digest(ROOT/'scripts/native/sources.lock.json')}
+        'runtime_dependency':lock,'source_lock_sha256':digest(ROOT/'scripts/native/sources.lock.json'),
+        'platform_lock_sha256':digest(ROOT/'scripts/native/menu-platform.lock.json')}
     (args.output/f'menu-{args.abi}.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print('Exported '+name+'; real-device execution is separate evidence')
 
