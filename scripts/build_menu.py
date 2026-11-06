@@ -26,6 +26,8 @@ def main():
     archive=args.cache_dir/archive_name('libbluray',lock['sources']['libbluray'])
     run('build_bdj_disc.py',*common,'--boot-jdk',args.boot_jdk,'--dependencies-dir',work/'dependencies',
         '--work-dir',work/'disc','--archive',archive)
+    run('check_bdj_pg_dispatch.py',*common,'--work-dir',work/'disc',
+        '--dependencies-dir',work/'dependencies','--output',work/'pg-regression')
     run('build_bdj_probe.py',*common,'--javac',args.boot_jdk/'bin/javac','--android-host',
         '--disc-prefix',work/'disc/prefix','--disc-provenance',work/'disc/provenance.json',
         '--dvd-prefix',work/'dvd/prefix','--dvd-provenance',work/'dvd/provenance.json','--output',work/'bridge')
