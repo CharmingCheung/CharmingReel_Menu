@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "component": "bdj-runtime",
+  "repository": "CharmingCheung/CharmingReel_Menu_BD_J",
+  "tag": "v0.1.0",
+  "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+  "abis": {
+    "arm64-v8a": {
+      "schema": 1,
+      "component": "bdj-runtime",
+      "abi": "arm64-v8a",
+      "ndk": "27.2.12479018",
+      "api": 24,
+      "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+      "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
+      "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
+      "asset": "bdj-runtime-arm64-v8a.tar.gz",
+      "sha256": "9157c2919b0f16a9bcd1b53141e66457cfd1531927457508f1028770890a804a"
+    },
+    "armeabi-v7a": {
+      "schema": 1,
+      "component": "bdj-runtime",
+      "abi": "armeabi-v7a",
+      "ndk": "27.2.12479018",
+      "api": 24,
+      "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+      "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
+      "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
+      "asset": "bdj-runtime-armeabi-v7a.tar.gz",
+      "sha256": "ca9a59f2134a344855a46d6a013211dd1c6ee3743bd26a0e2a36b0087fbbcb65"
+    }
+  }
+}
