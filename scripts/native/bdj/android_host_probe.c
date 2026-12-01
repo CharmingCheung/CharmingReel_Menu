@@ -214,13 +214,14 @@ Java_app_charmingreel_android_feature_playback_disc_DiscMenuNative_runDirectoryM
     (void)self;
     if(!root||!directory||!names||!fds||!key)return 135;
     int count=(*env)->GetArrayLength(env,names);
-    if(count<1||count>1024||(*env)->GetArrayLength(env,fds)!=count)return 135;
+    if(count<1||count>8192||(*env)->GetArrayLength(env,fds)!=count)return 135;
     struct directory_source *s=calloc(1,sizeof(*s));if(!s)return 130;
     const char *text=(*env)->GetStringUTFChars(env,directory,NULL);
     if(text){s->root=strdup(text);(*env)->ReleaseStringUTFChars(env,directory,text);}
     s->count=count;s->files=calloc((size_t)count,sizeof(*s->files));
-    if(!s->root||!s->files){directory_free(s);return 130;}
-    jint values[1024];(*env)->GetIntArrayRegion(env,fds,0,count,values);
+    jint *values=calloc((size_t)count,sizeof(*values));
+    if(!s->root||!s->files||!values){free(values);directory_free(s);return 130;}
+    (*env)->GetIntArrayRegion(env,fds,0,count,values);
     for(int i=0;i<count;i++) {
         jstring name=(*env)->GetObjectArrayElement(env,names,i);
         const char *path=name?(*env)->GetStringUTFChars(env,name,NULL):NULL;
@@ -228,9 +229,10 @@ Java_app_charmingreel_android_feature_playback_disc_DiscMenuNative_runDirectoryM
         if(path)(*env)->ReleaseStringUTFChars(env,name,path);
         if(name)(*env)->DeleteLocalRef(env,name);
         struct stat64 info;
-        if(!s->files[i].path||values[i]<0||fstat64(values[i],&info)||info.st_size<0){directory_free(s);return 135;}
+        if(!s->files[i].path||values[i]<0||fstat64(values[i],&info)||info.st_size<0){free(values);directory_free(s);return 135;}
         s->files[i].fd=values[i];s->files[i].size=info.st_size;
     }
+    free(values);
     const char *storage=(*env)->GetStringUTFChars(env,key,NULL);char checked[65]={0};
     int valid=storage&&strlen(storage)==64&&strspn(storage,"0123456789abcdef")==64;
     if(valid)memcpy(checked,storage,64);

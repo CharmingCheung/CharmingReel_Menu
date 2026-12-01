@@ -52,6 +52,285 @@ def patch_pg_dispatch(source):
             "gc_decode_pg_ts(bd->graphics_controller, st->pg_pid, bd->int_buf, 1, -1)")
 
 
+def patch_bdj_graphics_accel(source):
+    """Accelerate BDGraphicsBase pixel loops in native C for interpreter-mode JVMs."""
+    def replace(path, old, new):
+        body = path.read_text()
+        if body.count(old) != 1:
+            raise ValueError("Unexpected BDGraphicsBase acceleration contract: " + path.name)
+        path.write_text(body.replace(old, new))
+
+    accel = ROOT / "scripts/native/bdj/bdj_graphics_accel.inc"
+    bdgraphics_c = source / "src/libbluray/bdj/native/java_awt_BDGraphics.c"
+    replace(
+        bdgraphics_c,
+        '#pragma GCC diagnostic ignored "-Wunused-parameter"',
+        '#pragma GCC diagnostic ignored "-Wunused-parameter"\n#pragma GCC diagnostic ignored "-Wunused-function"',
+    )
+    replace(
+        bdgraphics_c,
+        """#define CC (char*)(uintptr_t)  /* cast a literal from (const char*) */
+#define VC (void*)(uintptr_t)  /* cast function pointer to void* */
+
+BD_PRIVATE CPP_EXTERN const JNINativeMethod
+Java_java_awt_BDGraphics_methods[] =
+{ /* AUTOMATICALLY GENERATED */
+    {
+        CC("drawStringN"),
+        CC("(JLjava/lang/String;III)V"),
+        VC(Java_java_awt_BDGraphics_drawStringN),
+    },
+};""",
+        accel.read_text() + """
+#define CC (char*)(uintptr_t)  /* cast a literal from (const char*) */
+#define VC (void*)(uintptr_t)  /* cast function pointer to void* */
+
+BD_PRIVATE CPP_EXTERN const JNINativeMethod
+Java_java_awt_BDGraphics_methods[] =
+{
+    {
+        CC("fillRectN"),
+        CC("([IIIIIIIIIFZI)V"),
+        VC(Java_java_awt_BDGraphics_fillRectN),
+    },
+    {
+        CC("blitRectN"),
+        CC("([IIIIIIIIIII[IIIIZZIFZI)Z"),
+        VC(Java_java_awt_BDGraphics_blitRectN),
+    },
+    {
+        CC("blitScaleBilinearN"),
+        CC("([IIIIIIIIIII[IIIIIZZIFZI)Z"),
+        VC(Java_java_awt_BDGraphics_blitScaleBilinearN),
+    },
+    {
+        CC("drawStringAccelN"),
+        CC("(JLjava/lang/String;III[IIIIIIIIFZI[I)Z"),
+        VC(Java_java_awt_BDGraphics_drawStringAccelN),
+    },
+};""",
+    )
+
+    bdgraphics_java = source / "src/libbluray/bdj/java/java/awt/BDGraphicsBase.java"
+    replace(
+        bdgraphics_java,
+        """    private void drawGlyph(int[] rgbArray, int x0, int y0, int w, int h) {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                drawPoint(x + x0, y + y0, rgbArray[y * w + x]);
+    }""",
+        """    private void drawGlyph(int[] rgbArray, int x0, int y0, int w, int h) {
+        if (backBuffer != null && rgbArray != null && w > 0 && h > 0) {
+            int dx = x0 + originX;
+            int dy = y0 + originY;
+            Rectangle rect = actualClip.intersection(new Rectangle(dx, dy, w, h));
+            if (rect.width <= 0 || rect.height <= 0 || rect.x < 0 || rect.y < 0) {
+                return;
+            }
+            if (blitRectN(backBuffer, width, height, dx, dy, w, h,
+                          actualClip.x, actualClip.y, actualClip.width, actualClip.height,
+                          rgbArray, w, 0, 0, false, false,
+                          composite.getRule(), composite.getAlpha(),
+                          xorColor != null, xorColor != null ? xorColor.getRGB() : 0)) {
+                dirty.add(rect);
+                return;
+            }
+        }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                drawPoint(x + x0, y + y0, rgbArray[y * w + x]);
+    }""",
+    )
+    replace(
+        bdgraphics_java,
+        """    public void fillRect(int x, int y, int w, int h) {
+        x += originX;
+        y += originY;
+        Rectangle rect = new Rectangle(x, y, w, h);
+        rect = actualClip.intersection(rect);
+        x = rect.x;
+        y = rect.y;
+        w = rect.width;
+        h = rect.height;
+        int rgb = foreground.getRGB();
+        for (int Y = y; Y < (y + h); Y++)
+            drawSpanN(x, Y, w, rgb);
+    }""",
+        """    public void fillRect(int x, int y, int w, int h) {
+        x += originX;
+        y += originY;
+        Rectangle rect = new Rectangle(x, y, w, h);
+        rect = actualClip.intersection(rect);
+        if (rect.width <= 0 || rect.height <= 0 || rect.x < 0 || rect.y < 0 || backBuffer == null) {
+            return;
+        }
+        fillRectN(backBuffer, width, height, rect.x, rect.y, rect.width, rect.height,
+                  foreground.getRGB(), composite.getRule(), composite.getAlpha(),
+                  xorColor != null, xorColor != null ? xorColor.getRGB() : 0);
+        dirty.add(rect);
+    }""",
+    )
+    replace(
+        bdgraphics_java,
+        """        // draw sub image
+        for (int i = 0; i < h; i++) {
+            drawSpanN(x + dx, y + i + dy, w, subImage, w * i, false);
+        }""",
+        """        // draw sub image
+        Rectangle dstRect = actualClip.intersection(new Rectangle(x + dx, y + dy, w, h));
+        if (dstRect.width > 0 && dstRect.height > 0 && dstRect.x >= 0 && dstRect.y >= 0 &&
+            blitRectN(backBuffer, width, height, x + dx, y + dy, w, h,
+                      actualClip.x, actualClip.y, actualClip.width, actualClip.height,
+                      subImage, w, 0, 0, false, false,
+                      composite.getRule(), composite.getAlpha(),
+                      xorColor != null, xorColor != null ? xorColor.getRGB() : 0)) {
+            dirty.add(dstRect);
+        } else {
+            for (int i = 0; i < h; i++) {
+                drawSpanN(x + dx, y + i + dy, w, subImage, w * i, false);
+            }
+        }""",
+    )
+    replace(
+        bdgraphics_java,
+        """    protected native void drawStringN(long ftFace, String string, int x, int y, int rgb);""",
+        """    private native void fillRectN(int[] dst, int dstWidth, int dstHeight,
+                                  int x, int y, int w, int h, int rgb,
+                                  int rule, float alpha, boolean xorMode, int xorRgb);
+    private native boolean blitRectN(int[] dst, int dstWidth, int dstHeight,
+                                     int dx, int dy, int w, int h,
+                                     int clipX, int clipY, int clipW, int clipH,
+                                     int[] src, int srcStride, int srcX, int srcY,
+                                     boolean flipX, boolean flipY,
+                                     int rule, float alpha, boolean xorMode, int xorRgb);
+    private native boolean blitScaleBilinearN(int[] dst, int dstWidth, int dstHeight,
+                                              int dx, int dy, int dw, int dh,
+                                              int clipX, int clipY, int clipW, int clipH,
+                                              int[] src, int srcOffset, int srcStride,
+                                              int sw, int sh,
+                                              boolean flipX, boolean flipY,
+                                              int rule, float alpha, boolean xorMode, int xorRgb);
+    private native boolean drawStringAccelN(long ftFace, String string, int x, int y, int rgb,
+                                            int[] dst, int dstWidth, int dstHeight,
+                                            int clipX, int clipY, int clipW, int clipH,
+                                            int rule, float alpha, boolean xorMode, int xorRgb,
+                                            int[] dirtyOut);
+
+    protected void drawStringN(long ftFace, String string, int x, int y, int rgb) {
+        if (backBuffer == null || string == null || string.length() == 0) {
+            return;
+        }
+        int[] dirtyOut = new int[4];
+        if (drawStringAccelN(ftFace, string, x + originX, y + originY, rgb,
+                             backBuffer, width, height,
+                             actualClip.x, actualClip.y, actualClip.width, actualClip.height,
+                             composite.getRule(), composite.getAlpha(),
+                             xorColor != null, xorColor != null ? xorColor.getRGB() : 0,
+                             dirtyOut)) {
+            dirty.add(new Rectangle(dirtyOut[0], dirtyOut[1], dirtyOut[2], dirtyOut[3]));
+        }
+    }""",
+    )
+    replace(
+        bdgraphics_java,
+        """        // draw background colour
+        for (int i = 0; i < dh && bg != null; i++) {
+            drawSpan(dx, dy + i, dw, bgColor);
+        }
+
+        // resize if needed
+        if (dw != sw || dh != sh) {
+            drawResizeBilinear(rgbArray, (sy * stride) + sx, stride, sw, sh,
+                               dx, dy, dw, dh, flipX, flipY);
+            return true;
+        }
+
+        // draw actual colour array
+        if (flipY) {
+            for (int i = 0; i < dh; i++) {
+                drawSpan(dx, dy + dh - 1 - i, dw, rgbArray, (stride * (i + sy)) + sx, flipX);
+            }
+        } else {
+            for (int i = 0; i < dh; i++) {
+                drawSpan(dx, dy + i, dw, rgbArray, (stride * (i + sy)) + sx, flipX);
+            }
+        }""",
+        """        // draw background colour
+        if (bg != null && backBuffer != null) {
+            Rectangle bgRect = actualClip.intersection(new Rectangle(dx + originX, dy + originY, dw, dh));
+            if (bgRect.width > 0 && bgRect.height > 0 && bgRect.x >= 0 && bgRect.y >= 0) {
+                fillRectN(backBuffer, width, height, bgRect.x, bgRect.y, bgRect.width, bgRect.height,
+                          bgColor, composite.getRule(), composite.getAlpha(),
+                          xorColor != null, xorColor != null ? xorColor.getRGB() : 0);
+                dirty.add(bgRect);
+            }
+        }
+
+        // resize if needed
+        if (dw != sw || dh != sh) {
+            drawResizeBilinear(rgbArray, (sy * stride) + sx, stride, sw, sh,
+                               dx, dy, dw, dh, flipX, flipY);
+            return true;
+        }
+
+        // draw actual colour array
+        if (backBuffer != null && rgbArray != null) {
+            int dstX = dx + originX;
+            int dstY = dy + originY;
+            Rectangle dstRect = actualClip.intersection(new Rectangle(dstX, dstY, dw, dh));
+            if (dstRect.width <= 0 || dstRect.height <= 0 || dstRect.x < 0 || dstRect.y < 0) {
+                return true;
+            }
+            if (blitRectN(backBuffer, width, height, dstX, dstY, dw, dh,
+                          actualClip.x, actualClip.y, actualClip.width, actualClip.height,
+                          rgbArray, stride, sx, sy, flipX, flipY,
+                          composite.getRule(), composite.getAlpha(),
+                          xorColor != null, xorColor != null ? xorColor.getRGB() : 0)) {
+                dirty.add(dstRect);
+                return true;
+            }
+        }
+        if (flipY) {
+            for (int i = 0; i < dh; i++) {
+                drawSpan(dx, dy + dh - 1 - i, dw, rgbArray, (stride * (i + sy)) + sx, flipX);
+            }
+        } else {
+            for (int i = 0; i < dh; i++) {
+                drawSpan(dx, dy + i, dw, rgbArray, (stride * (i + sy)) + sx, flipX);
+            }
+        }""",
+    )
+    replace(
+        bdgraphics_java,
+        """    private void drawResizeBilinear(int[] pixels, int offset, int scansize, int sw, int sh,
+                                    int dx, int dy, int dw, int dh, boolean flipX, boolean flipY) {
+
+        if (sh == 1) {""",
+        """    private void drawResizeBilinear(int[] pixels, int offset, int scansize, int sw, int sh,
+                                    int dx, int dy, int dw, int dh, boolean flipX, boolean flipY) {
+
+        if (backBuffer != null && pixels != null && dw > 0 && dh > 0 && sw > 0 && sh > 0) {
+            int dstX = dx + originX;
+            int dstY = dy + originY;
+            Rectangle dstRect = actualClip.intersection(new Rectangle(dstX, dstY, dw, dh));
+            if (dstRect.width <= 0 || dstRect.height <= 0 || dstRect.x < 0 || dstRect.y < 0) {
+                return;
+            }
+            if (blitScaleBilinearN(backBuffer, width, height, dstX, dstY, dw, dh,
+                                   actualClip.x, actualClip.y, actualClip.width, actualClip.height,
+                                   pixels, offset, scansize, sw, sh, flipX, flipY,
+                                   composite.getRule(), composite.getAlpha(),
+                                   xorColor != null, xorColor != null ? xorColor.getRGB() : 0)) {
+                dirty.add(dstRect);
+                return;
+            }
+        }
+
+        if (sh == 1) {""",
+    )
+    return accel, bdgraphics_c, bdgraphics_java
+
+
 def verified_prefix(work, ndk, abi, lock):
     manifest = json.loads((work / "provenance.json").read_text())
     if (manifest.get("source_lock_sha256") != digest(lock) or manifest.get("abi") != abi
@@ -117,6 +396,7 @@ def main():
     header.write_text(header.read_text().replace(declaration, declaration + "\n\n/* Client extensions: atomic UO checks and navigation. */\nint bd_select_stream_checked(BLURAY *, uint32_t, uint32_t, uint32_t);\nint bd_menu_seekable(BLURAY *);\nint bd_seek_time_checked(BLURAY *, uint64_t);"))
     bluray.write_text(bluray.read_text() + "\n" + extension.read_text())
     patch_pg_dispatch(source)
+    graphics_accel, bdgraphics_c, bdgraphics_java = patch_bdj_graphics_accel(source)
     toolchain = args.ndk.resolve() / "toolchains/llvm/prebuilt/linux-x86_64"
     triple, _ = ABIS[args.abi]
     target = "arm-linux-androideabi" if args.abi == "armeabi-v7a" else triple
@@ -137,6 +417,9 @@ def main():
                 "bluray_header_sha256": digest(header),
                 "graphics_controller_sha256": digest(source / "src/libbluray/decoders/graphics_controller.c"),
                 "graphics_controller_header_sha256": digest(source / "src/libbluray/decoders/graphics_controller.h"),
+                "graphics_accel_sha256": digest(graphics_accel),
+                "bdgraphics_c_sha256": digest(bdgraphics_c),
+                "bdgraphics_java_sha256": digest(bdgraphics_java),
 
                 "dependencies_provenance_sha256": digest(args.dependencies_dir / "provenance.json")}
     (work / "provenance.json").write_text(json.dumps(manifest, indent=2) + "\n")

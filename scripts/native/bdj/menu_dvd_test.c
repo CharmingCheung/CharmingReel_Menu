@@ -39,14 +39,30 @@ int main(void) {
     assert(dvd_menu_seek(reader, source->size+1) == -1);
     free(reader); free(source);
     struct dvd_menu *d = malloc(sizeof(*d)); assert(d);
-    memset(d, 0, sizeof(*d)); d->audio_stream = 0; d->spu_stream = -1;
+    memset(d, 0, sizeof(*d)); d->audio_stream = 0; d->spu_stream = -1; d->audio_pid = d->audio_sub = -1;
     uint8_t pes[] = {0,0,1,0xbd,0,8,0x80,0,0,0x80,0,0,0,0};
-    assert(!d->audio_seen);
-    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_seen == 1 && pes[3] == 0xbd);
-    d->audio_seen = 0; pes[3] = 0xbd; pes[9] = 0x89;
-    dvd_menu_filter(d, pes, sizeof(pes)); assert(!d->audio_seen && pes[3] == 0xbe);
+    assert(d->audio_pid == -1);
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == 0xbd && d->audio_sub == 0x80 && pes[3] == 0xbd);
+    /* Conflicting private codec in the same epoch is padded rather than mixed. */
     pes[3] = 0xbd; pes[9] = 0x88;
-    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_seen == -1);
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == 0xbd && d->audio_sub == 0x80 && pes[3] == 0xbe);
+    /* Unselected private stream is padded. */
+    d->audio_pid = d->audio_sub = -1; pes[3] = 0xbd; pes[9] = 0x89;
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == -1 && pes[3] == 0xbe);
+    /* DTS (0x88) and LPCM (0xa0) private streams are preserved. */
+    d->audio_pid = d->audio_sub = -1; pes[3] = 0xbd; pes[9] = 0x88;
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == 0xbd && d->audio_sub == 0x88 && pes[3] == 0xbd);
+    d->audio_pid = d->audio_sub = -1; pes[3] = 0xbd; pes[9] = 0xa0;
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == 0xbd && d->audio_sub == 0xa0 && pes[3] == 0xbd);
+    /* Unsupported private audio (SDDS 0x90) is padded cleanly without aborting. */
+    d->audio_pid = d->audio_sub = -1; pes[3] = 0xbd; pes[9] = 0x90;
+    dvd_menu_filter(d, pes, sizeof(pes)); assert(d->audio_pid == -1 && pes[3] == 0xbe);
+    /* MPEG audio (0xc0..0xc7) keeps selected track and pads unselected tracks. */
+    uint8_t mpeg_pes[] = {0,0,1,0xc0,0,6,0x80,0,0,0xff,0xfd,0x00};
+    d->audio_pid = d->audio_sub = -1;
+    dvd_menu_filter(d, mpeg_pes, sizeof(mpeg_pes)); assert(d->audio_pid == 0xc0 && mpeg_pes[3] == 0xc0);
+    mpeg_pes[3] = 0xc1;
+    dvd_menu_filter(d, mpeg_pes, sizeof(mpeg_pes)); assert(d->audio_pid == 0xc0 && mpeg_pes[3] == 0xbe);
     *d = fixture(); assert(dvd_spu_decode(d));
     for (int x = 0; x < 4; x++) { assert(d->indices[x] == 1); assert(d->indices[x+4] == 2); }
     *d = fixture(); d->spu[4] = 0xf1; assert(!dvd_spu_decode(d)); /* run > row */
@@ -54,7 +70,23 @@ int main(void) {
     *d = fixture(); d->spu[23] = 2; assert(!dvd_spu_decode(d)); /* y outside canvas */
     *d = fixture(); d->expected = 29; assert(!dvd_spu_decode(d)); /* missing command end */
     *d = fixture(); d->spu[5] = 0; assert(!dvd_spu_decode(d)); /* truncated second field */
-    *d = fixture(); d->spu[11] = 7; assert(!dvd_spu_decode(d)); /* unsupported color command */
+    *d = fixture(); d->spu[11] = 8; assert(!dvd_spu_decode(d)); /* unknown command */
+    /* CHG_COLCON (cmd 7) skips its big-endian length block cleanly; length < 2 fails. */
+    {
+        struct dvd_menu colcon = {.width = 4, .height = 2, .expected = 35};
+        const uint8_t packet[] = {
+            0,35,0,6, 0x11,0x12,
+            0,0,0,6, 0,
+            7,0,4,0xaa,0xbb,
+            3,0x32,0x10, 4,0xff,0xf0,
+            5,0,0,3,0,0,1,
+            6,0,4,0,5,255
+        };
+        memcpy(colcon.spu, packet, sizeof(packet));
+        assert(dvd_spu_decode(&colcon));
+        colcon.spu[13] = 1; /* invalid length < 2 */
+        assert(!dvd_spu_decode(&colcon));
+    }
     assert(dvd_argb(0x108080, 0) == 0);
     assert(dvd_argb(0xeb8080, 15) == 0xffffffffu);
     memset(d, 0, sizeof(*d)); d->width = 4; d->height = 2; d->ex = 3; d->ey = 1;

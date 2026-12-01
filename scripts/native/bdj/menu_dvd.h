@@ -25,7 +25,7 @@ struct dvd_menu {
     uint8_t spu[65536], indices[720 * 576];
     unsigned used, expected, width, height, sx, sy, ex, ey;
     unsigned color, alpha;
-    int spu_stream, audio_stream, audio_seen, still, waiting, stopped, have_bitmap, resume_pending;
+    int spu_stream, audio_stream, audio_pid, audio_sub, still, waiting, stopped, have_bitmap, resume_pending;
     int trace;
     unsigned spu_packets, private_packets;
     int spu_error;
@@ -122,8 +122,13 @@ static int dvd_spu_decode(struct dvd_menu *d) {
                 case 3: case 4: length = 2; break;
                 case 5: length = 6; break;
                 case 6: length = 4; break;
+                case 7:
+                    if (p + 2 > d->expected) return 0;
+                    length = dvd_u16(d->spu + p);
+                    if (length < 2) return 0;
+                    break;
                 case 255: done = 1; length = 0; break;
-                default: d->spu_error = (int)cmd; return 0; /* Variable color changes are not yet supported. */
+                default: d->spu_error = (int)cmd; return 0;
             }
             if (p + length > d->expected) return 0;
             if (cmd == 3) d->color = dvd_u16(d->spu + p);
@@ -215,8 +220,13 @@ static void dvd_menu_spu(struct dvd_menu *d, const uint8_t *p, unsigned length) 
     }
 }
 
-/* Keep PS pack/PES framing. Padding replaces unselected private audio/SPU so
- * PsExtractor cannot merge different DVD substreams into one AC-3 track. */
+/* Keep PS pack/PES framing. Padding replaces unselected/unsupported audio and SPU so
+ * DvdMenuPsExtractor receives only the disc-selected audio track for the current epoch. */
+static int dvd_supported_private_audio(unsigned sub) {
+    unsigned group = sub & 0xf8u;
+    return group == 0x80u || group == 0x88u || group == 0xa0u;
+}
+
 static void dvd_menu_filter(struct dvd_menu *d, uint8_t *bytes, unsigned length) {
     for (unsigned at = 0; at + 6 <= length;) {
         if (bytes[at] || bytes[at+1] || bytes[at+2] != 1) { at++; continue; }
@@ -231,17 +241,33 @@ static void dvd_menu_filter(struct dvd_menu *d, uint8_t *bytes, unsigned length)
                 if ((sub & 0xe0) == 0x20 && d->private_packets++ < 32) {
                     printf("DVD_MENU_PRIVATE %u %d %u\n", sub, d->spu_stream, at+size-payload-1); fflush(stdout);
                 }
-                if ((int)(sub & 7) == d->audio_stream) {
-                    if ((sub & 0xf8) == 0x80) d->audio_seen = 1;
-                    else if ((sub & 0xf8) == 0x88 || (sub & 0xf8) == 0x90 || (sub & 0xf8) == 0xa0)
-                        d->audio_seen = -1;
-                }
                 if ((sub & 0xe0) == 0x20 && (int)(sub & 31) == d->spu_stream)
                     dvd_menu_spu(d, bytes+payload+1, at+size-payload-1);
-                if ((sub & 0xf8) != 0x80 || (int)(sub & 7) != d->audio_stream) bytes[at+3] = 0xbe;
+                int keep = 0;
+                if (dvd_supported_private_audio(sub) &&
+                    (int)(sub & 7) == d->audio_stream &&
+                    at + size - payload >= 4) {
+                    unsigned group = sub & 0xf8u;
+                    if (d->audio_pid < 0 || (d->audio_pid == 0xbd && d->audio_sub == (int)group)) {
+                        d->audio_pid = 0xbd;
+                        d->audio_sub = (int)group;
+                        keep = 1;
+                    }
+                }
+                if (!keep) bytes[at+3] = 0xbe;
+            } else {
+                bytes[at+3] = 0xbe;
             }
+        } else if (id >= 0xc0 && id <= 0xdf) {
+            int keep = 0;
+            if (id <= 0xc7 && (int)(id & 31) == d->audio_stream &&
+                (d->audio_pid < 0 || d->audio_pid == (int)id)) {
+                d->audio_pid = (int)id;
+                d->audio_sub = -1;
+                keep = 1;
+            }
+            if (!keep) bytes[at+3] = 0xbe;
         }
-        if (id >= 0xc0 && id <= 0xdf && (int)(id & 31) == d->audio_stream) d->audio_seen = -1;
         at += size;
     }
 }
@@ -281,7 +307,7 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
     if (!dvd_api(root)) { printf("DVD_MENU_API 0\n"); fflush(stdout); return 140; }
     struct dvd_menu *d = calloc(1, sizeof(*d));
     if (!d) return 141;
-    d->source = source; d->audio_stream = d->spu_stream = -1;
+    d->source = source; d->audio_stream = d->spu_stream = d->audio_pid = d->audio_sub = -1;
     char trace[PATH_MAX];
     d->trace = snprintf(trace, sizeof(trace), "%s/navigation-trace", root) < (int)sizeof(trace) && access(trace, F_OK) == 0;
     dvdnav_stream_cb callbacks = {.pf_seek = dvd_menu_seek, .pf_read = dvd_menu_read};
@@ -351,10 +377,10 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
                 if (length != 2048) { result = 144; break; }
                 if (d->resume_pending) { out.event = BD_EVENT_DISCONTINUITY; d->resume_pending = 0; }
                 dvd_menu_filter(d, bytes, (unsigned)length);
-                if (d->audio_seen < 0) { result = 147; break; }
                 count = length; break;
             case DVDNAV_VTS_CHANGE: case DVDNAV_HOP_CHANNEL: {
-                d->used = d->have_bitmap = d->still = d->waiting = d->stopped = d->audio_seen = d->resume_pending = 0;
+                d->used = d->have_bitmap = d->still = d->waiting = d->stopped = d->resume_pending = 0;
+                d->audio_pid = d->audio_sub = -1;
                 dvd_dvdnav_get_video_resolution(d->nav, &d->width, &d->height);
                 if (!d->width || d->width > 720 || !d->height || d->height > 576) { result = 145; break; }
                 out.event = BD_EVENT_DISCONTINUITY;
@@ -371,7 +397,9 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
             case DVDNAV_AUDIO_STREAM_CHANGE:
                 if (length >= (int)sizeof(dvdnav_audio_stream_change_event_t)) {
                     dvdnav_audio_stream_change_event_t change; memcpy(&change, bytes, sizeof(change));
-                    d->audio_stream = change.physical; d->audio_seen = 0;
+                    if (d->audio_pid >= 0 && change.physical != d->audio_stream)
+                        out.event = BD_EVENT_DISCONTINUITY;
+                    d->audio_stream = change.physical; d->audio_pid = d->audio_sub = -1;
                 } break;
             case DVDNAV_SPU_CLUT_CHANGE: if (length >= 64) memcpy(d->clut, bytes, 64); break;
             case DVDNAV_HIGHLIGHT: dvd_menu_highlight(d); break;
@@ -386,8 +414,8 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
         }
         if (result) break;
         /* A selected VM register does not imply audio exists in a silent still.
-         * Advertise AC-3 only after its selected private PES is actually present. */
-        if (!menu_stream_put_audio(&out, bytes, count, d->audio_seen > 0 ? 0xbd : -1)) { result = 146; break; }
+         * Advertise the audio stream ID only after its selected PES is actually present. */
+        if (!menu_stream_put_audio(&out, bytes, count, d->audio_pid)) { result = 146; break; }
     }
     atomic_store(&menu_running, 0);
     printf("DVD_MENU_RESULT %d %d %d\n", result, event, length); fflush(stdout);
