@@ -57,6 +57,8 @@ def validate(lock):
             if runtime.get('component') != 'bdj-runtime':
                 raise ValueError('Menu requires a pinned JVM dependency')
             validate(runtime)
+            if runtime.get('tag') != lock['tag']:
+                raise ValueError('Menu and BD-J runtime must share the same release tag')
             if spec.get('protocol') != 4:
                 raise ValueError('Unsupported menu transport protocol')
             for name in ('manifest_sha256', 'runtime_zip_sha256'):

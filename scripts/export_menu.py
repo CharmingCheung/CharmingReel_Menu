@@ -15,9 +15,12 @@ def main():
     for name in ('ndk','work-dir','output'):
         parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--abi',choices=('arm64-v8a','armeabi-v7a'),required=True)
+    parser.add_argument('--expected-tag',help='Require pinned bdj-runtime.lock.json tag to match this menu release tag')
     args=parser.parse_args()
     work=args.work_dir.resolve()
     lock=json.loads((ROOT/'dependencies/bdj-runtime.lock.json').read_text())
+    if args.expected_tag and lock.get('tag') != args.expected_tag:
+        raise ValueError(f"Menu tag {args.expected_tag} must match pinned bdj-runtime tag {lock.get('tag')}")
     fetch(lock,args.abi,work/'downloaded-runtime')
     runtime=work/'downloaded-runtime/runtime'
     record=json.loads((runtime/'provenance.json').read_text())
@@ -39,13 +42,20 @@ def main():
     name=f'menu-{args.abi}.tar.gz'
     with tarfile.open(args.output/name,'w:gz',dereference=True) as archive:
         archive.add(assets/'bdj',arcname='bdj')
+    manifest_asset=f'bdj-{args.abi}-manifest.json'
+    runtime_zip_asset=f'bdj-{args.abi}-runtime.zip'
+    (args.output/manifest_asset).write_bytes((bundle/'manifest.json').read_bytes())
+    runtime_zip_bytes_data=(bundle/'runtime.zip').read_bytes()
+    (args.output/runtime_zip_asset).write_bytes(runtime_zip_bytes_data)
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     metadata={'schema':1,'component':'menu','abi':args.abi,'ndk':'27.2.12479018','api':24,'protocol':4,
         'source_commit':commit,'asset':name,'sha256':digest(args.output/name),
-        'manifest_sha256':digest(bundle/'manifest.json'),'runtime_zip_sha256':digest(bundle/'runtime.zip'),
+        'manifest_asset':manifest_asset,'manifest_sha256':digest(bundle/'manifest.json'),
+        'runtime_zip_asset':runtime_zip_asset,'runtime_zip_sha256':digest(bundle/'runtime.zip'),
+        'runtime_zip_bytes':len(runtime_zip_bytes_data),
         'runtime_dependency':lock,'source_lock_sha256':digest(ROOT/'scripts/native/sources.lock.json'),
         'platform_lock_sha256':digest(ROOT/'scripts/native/menu-platform.lock.json')}
     (args.output/f'menu-{args.abi}.json').write_text(json.dumps(metadata,indent=2)+'\n')
-    print('Exported '+name+'; real-device execution is separate evidence')
+    print('Exported '+name+' + direct on-demand assets; real-device execution is separate evidence')
 
 if __name__=='__main__': main()

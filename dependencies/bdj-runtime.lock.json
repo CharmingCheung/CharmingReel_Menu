@@ -2,8 +2,8 @@
   "schema": 1,
   "component": "bdj-runtime",
   "repository": "CharmingCheung/CharmingReel_Menu_BD_J",
-  "tag": "v0.1.0",
-  "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+  "tag": "v0.3.0",
+  "source_commit": "52f1651dba051dce1b3cc346de2675c233a8fd0d",
   "abis": {
     "arm64-v8a": {
       "schema": 1,
@@ -11,11 +11,13 @@
       "abi": "arm64-v8a",
       "ndk": "27.2.12479018",
       "api": 24,
-      "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+      "source_commit": "52f1651dba051dce1b3cc346de2675c233a8fd0d",
       "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
       "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
+      "exporter_sha256": "50520175b108dcb95e7bdf7a4d1639537040212061b7539605d7c5326b9e046b",
+      "runtime_profile_sha256": "ff75807f9b81ce37b8dd6937e2eb151a9b163337dc8d822a81f6ad3db363a7dd",
       "asset": "bdj-runtime-arm64-v8a.tar.gz",
-      "sha256": "9157c2919b0f16a9bcd1b53141e66457cfd1531927457508f1028770890a804a"
+      "sha256": "4308341df376764707775b93024a75989ab3bf1c2e2763aa0e2d5d4f1a938322"
     },
     "armeabi-v7a": {
       "schema": 1,
@@ -23,11 +25,13 @@
       "abi": "armeabi-v7a",
       "ndk": "27.2.12479018",
       "api": 24,
-      "source_commit": "26c5c48ec853a9cf0ac2b31420a3f44eb0f0d42d",
+      "source_commit": "52f1651dba051dce1b3cc346de2675c233a8fd0d",
       "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
       "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
+      "exporter_sha256": "50520175b108dcb95e7bdf7a4d1639537040212061b7539605d7c5326b9e046b",
+      "runtime_profile_sha256": "ff75807f9b81ce37b8dd6937e2eb151a9b163337dc8d822a81f6ad3db363a7dd",
       "asset": "bdj-runtime-armeabi-v7a.tar.gz",
-      "sha256": "ca9a59f2134a344855a46d6a013211dd1c6ee3743bd26a0e2a36b0087fbbcb65"
+      "sha256": "2bd51b7f847850a21317308fb29e42912449812036d5b13070cbcf9b82402442"
     }
   }
 }

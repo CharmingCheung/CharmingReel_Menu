@@ -47,9 +47,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           NATIVE_RELEASE_TOKEN: ${{ secrets.NATIVE_RELEASE_TOKEN }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: |
           test -n "$NATIVE_RELEASE_TOKEN" || { echo 'Configure NATIVE_RELEASE_TOKEN with Contents: Read on CharmingReel_Menu_BD_J'; exit 1; }
-          python3 scripts/export_menu.py --abi '${{ matrix.abi }}' --ndk "$ANDROID_HOME/ndk/27.2.12479018" --work-dir vendor-local/menu --output out
+          extra=()
+          if [ -n "$TAG" ]; then extra=(--expected-tag "$TAG"); fi
+          python3 scripts/export_menu.py --abi '${{ matrix.abi }}' --ndk "$ANDROID_HOME/ndk/27.2.12479018" --work-dir vendor-local/menu --output out "${extra[@]}"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
@@ -78,5 +81,5 @@ jobs:
         run: |
           set -euo pipefail
           cd out
-          sha256sum *.tar.gz *.json > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip *.json > SHA256SUMS.txt
           gh release create "$TAG" ./* --target "$COMMIT" --title "Disc menu $TAG" --prerelease --notes 'Experimental DVD/HDMV/BD-J host, protocol v4. Contains the explicitly locked Android JVM runtime. Full real-disc menu acceptance remains separate.'
