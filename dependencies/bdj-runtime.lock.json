@@ -2,8 +2,8 @@
   "schema": 1,
   "component": "bdj-runtime",
   "repository": "CharmingCheung/CharmingReel_Menu_BD_J",
-  "tag": "v0.3.1",
-  "source_commit": "7855561a0668db826d321098bb3b62185decbd73",
+  "tag": "v0.3.2",
+  "source_commit": "3118d26e78916cbf455023984cc1c98afe81a949",
   "abis": {
     "arm64-v8a": {
       "schema": 1,
@@ -11,13 +11,13 @@
       "abi": "arm64-v8a",
       "ndk": "27.2.12479018",
       "api": 24,
-      "source_commit": "7855561a0668db826d321098bb3b62185decbd73",
+      "source_commit": "3118d26e78916cbf455023984cc1c98afe81a949",
       "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
       "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
       "exporter_sha256": "50520175b108dcb95e7bdf7a4d1639537040212061b7539605d7c5326b9e046b",
-      "runtime_profile_sha256": "77f709a8e96fbab32c818740ec076ef295f4aa292854fcab0fa8cd9a39e7bc46",
+      "runtime_profile_sha256": "bb6a16249079bab5c3d26fe170df7acb42927eaa5eca25f47cb2e853f4b9d4ff",
       "asset": "bdj-runtime-arm64-v8a.tar.gz",
-      "sha256": "3b997709b2cab66c1d2e2de6d6087828d1f6275bc696aea3f50d73bb6e57583e"
+      "sha256": "5f7929d1679ea7ea46349ac2b4ce2f868a5ce433c6cfa2d3378e8f4e174628cb"
     },
     "armeabi-v7a": {
       "schema": 1,
@@ -25,13 +25,13 @@
       "abi": "armeabi-v7a",
       "ndk": "27.2.12479018",
       "api": 24,
-      "source_commit": "7855561a0668db826d321098bb3b62185decbd73",
+      "source_commit": "3118d26e78916cbf455023984cc1c98afe81a949",
       "source_lock_sha256": "15d1d1fe8407e05eb209da8afb8d55983be9057b1bc4aebb2f01b017c74500a9",
       "builder_sha256": "e1a45a587847ac0703eb7d588711afd2528547d4b5d27a5473fe1d0e60ef69d9",
       "exporter_sha256": "50520175b108dcb95e7bdf7a4d1639537040212061b7539605d7c5326b9e046b",
-      "runtime_profile_sha256": "77f709a8e96fbab32c818740ec076ef295f4aa292854fcab0fa8cd9a39e7bc46",
+      "runtime_profile_sha256": "bb6a16249079bab5c3d26fe170df7acb42927eaa5eca25f47cb2e853f4b9d4ff",
       "asset": "bdj-runtime-armeabi-v7a.tar.gz",
-      "sha256": "a21a343951dc804ff3e7452fc97f0e18681e5a2bb51632ef16b3bf6ef470ee5c"
+      "sha256": "a9edd44c910a62766151aceda882f627add27f800a7a1a2cf52fe79de30c2cc6"
     }
   }
 }

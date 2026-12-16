@@ -12,9 +12,18 @@ static pthread_mutex_t range_active_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t range_io_lock = PTHREAD_MUTEX_INITIALIZER;
 static int range_active_fd = -1;
 #define RANGE_WINDOW_BYTES 65536
+#define RANGE_CACHE_SLOTS 16
+struct range_cache_slot {
+    uint64_t cache_id, start, used;
+    unsigned length;
+    uint8_t bytes[RANGE_WINDOW_BYTES];
+};
+static struct range_cache_slot range_cache[RANGE_CACHE_SLOTS];
+static uint64_t range_cache_clock = 1;
+static uint64_t range_next_cache_id = 1;
 struct range_transport {
     int fd, failed;
-    uint64_t size, window_start;
+    uint64_t size, window_start, cache_id;
     unsigned window_length;
     uint8_t window[RANGE_WINDOW_BYTES];
 };
@@ -48,6 +57,7 @@ static int range_blocks(void *opaque, void *buffer, int lba, int count) {
     struct range_transport *source = opaque;
     if (lba < 0 || count < 1 || count > 4096) return 0;
     pthread_mutex_lock(&range_io_lock);
+    if (!source->cache_id) source->cache_id = range_next_cache_id++;
     unsigned bytes = (unsigned)count * 2048;
     uint64_t start = (uint64_t)lba * 2048;
     int complete = !source->failed && start <= source->size && bytes <= source->size - start;
@@ -62,8 +72,28 @@ static int range_blocks(void *opaque, void *buffer, int lba, int count) {
             offset += length;
             continue;
         }
-        /* Disc identity is immutable for this transport. A single aligned
-         * window avoids an IPC roundtrip for every 6 KiB libbluray read.
+        int hit = -1;
+        for (int i = 0; i < RANGE_CACHE_SLOTS; i++) {
+            struct range_cache_slot *slot = &range_cache[i];
+            if (slot->cache_id == source->cache_id && slot->length &&
+                position >= slot->start && position - slot->start < slot->length) {
+                hit = i;
+                break;
+            }
+        }
+        if (hit >= 0) {
+            struct range_cache_slot *slot = &range_cache[hit];
+            slot->used = range_cache_clock++;
+            unsigned in_slot = (unsigned)(position - slot->start);
+            unsigned length = slot->length - in_slot;
+            if (length > bytes - offset) length = bytes - offset;
+            memcpy((uint8_t *)buffer + offset, slot->bytes + in_slot, length);
+            offset += length;
+            continue;
+        }
+        /* Disc identity is immutable for this transport. A 16-slot aligned LRU
+         * window cache avoids IPC roundtrips when libbluray interleaves M2TS
+         * streaming with UDF/CLPI/BD-J metadata reads.
          * Never prefetch beyond the controlled reader's verified length. */
         position -= position % RANGE_WINDOW_BYTES;
         unsigned length = source->size - position > RANGE_WINDOW_BYTES ? RANGE_WINDOW_BYTES :
@@ -77,7 +107,23 @@ static int range_blocks(void *opaque, void *buffer, int lba, int count) {
                                        (uint32_t)reply[2] << 8 | reply[3]) : 0;
         complete = complete && received == length &&
                    range_transfer(source->fd, source->window, length, 0);
-        if (complete) { source->window_start = position; source->window_length = length; }
+        if (complete) {
+            source->window_start = position;
+            source->window_length = length;
+            int victim = 0;
+            for (int i = 0; i < RANGE_CACHE_SLOTS; i++) {
+                if (range_cache[i].cache_id != source->cache_id || range_cache[i].length == 0) {
+                    victim = i;
+                    break;
+                }
+                if (range_cache[i].used < range_cache[victim].used) victim = i;
+            }
+            range_cache[victim].cache_id = source->cache_id;
+            range_cache[victim].start = position;
+            range_cache[victim].length = length;
+            range_cache[victim].used = range_cache_clock++;
+            memcpy(range_cache[victim].bytes, source->window, length);
+        }
     }
     if (!complete) source->failed = 1;
     pthread_mutex_unlock(&range_io_lock);

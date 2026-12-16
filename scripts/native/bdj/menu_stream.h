@@ -8,7 +8,7 @@
  * A full queue prevents further disc reads; control input can still be polled.
  * This is transport only: no synthetic clock or playback-success inference. */
 #define MENU_STREAM_BYTES 6144
-#define MENU_STREAM_PACKETS 16
+#define MENU_STREAM_PACKETS 64
 #define MENU_STREAM_HEADER 80
 #define MENU_STREAM_MAGIC 0x43540000u
 #include <time.h>
