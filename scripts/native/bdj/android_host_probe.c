@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "range_transport.h"
+#include "jit_policy.h"
 
 #define BDJ_FUNCTIONS(X) \
     X(bd_mouse_select) X(bd_set_scr) X(bd_init) X(bd_menu_call) X(bd_set_player_setting_str) X(bd_open_disc) X(bd_get_disc_info) \
@@ -101,14 +102,24 @@ static void *invoke(void *value) {
      * Must be set before libbluray's first log call; never enabled by an intent. */
     if (path(output, call->root, "navigation-trace") && access(output, F_OK) == 0 &&
         setenv("BD_DEBUG_MASK", "0x2800", 1)) { call->result = 127; return NULL; }
+    /* OpenJDK 17u's AArch64 JIT embeds 48-bit C-heap inline-cache pointers, so
+     * top-byte heap pointer tags abort in InlineCacheBuffer::release_pending_icholders().
+     * In this dedicated :disc_menu process only, try disabling Bionic Scudo heap
+     * tagging (API 31+) before loading native/JVM libraries, then probe malloc()
+     * pointers directly: enable C1-only JIT when pointers are untagged (Android <=10,
+     * 32-bit, or Android 12+ after per-process opt-out) and fall back to -Xint when
+     * tags remain active (e.g. Android 11 / API 30). */
+    struct jit_policy_result jit = {0};
+    if (jit_policy_configure(&jit) != 0) { call->result = 126; return NULL; }
+    printf("BDJ_JIT_POLICY mode=%s mallopt=%d tagged=%d alloc_failed=%d forced=%d\n",
+           jit.enable_c1_jit ? "c1" : "interpreter",
+           jit.tagging_disabled_by_mallopt,
+           jit.tagged_pointer_observed,
+           jit.probe_alloc_failed,
+           jit.forced_interpreter);
+    fflush(stdout);
     call->result = disc_api(call->root);
     if (call->result) return NULL;
-    /* This JDK's AArch64 JIT embeds C-heap inline-cache pointers in 48-bit
-     * instruction sequences. Android's allocator tags occupy the top byte;
-     * losing them aborts in InlineCacheBuffer::release_pending_icholders().
-     * Use libbluray's supported interpreter switch in this experimental host.
-     * Keep allocator tagging enabled; this is not a tagged-pointer JIT port. */
-    if (setenv("BDJ_JVM_DISABLE_JIT", "1", 1)) { call->result = 126; return NULL; }
     call->result = 120;
     char filename[PATH_MAX];
     if (!path(filename, call->root, "preload.list")) return NULL;

@@ -110,6 +110,9 @@ def main():
             gfx_accel_test = output / "bdj_graphics_accel_test"
             subprocess.run(command + [str(sources / "bdj_graphics_accel_test.c"), "-o", str(gfx_accel_test)], check=True)
             compiled.append(gfx_accel_test)
+            jit_test = output / "jit_policy_test"
+            subprocess.run(command + [str(sources / "jit_policy_test.c"), "-ldl", "-o", str(jit_test)], check=True)
+            compiled.append(jit_test)
     for binary in compiled:
         verify_elf_header(subprocess.check_output([tools / "llvm-readelf", "-h", binary], text=True), args.abi)
         verify_load_segments(subprocess.check_output([tools / "llvm-readelf", "-lW", binary], text=True), args.abi)

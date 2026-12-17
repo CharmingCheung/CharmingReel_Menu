@@ -23,10 +23,14 @@ def lock():
 class ReleaseChecks(unittest.TestCase):
     def test_exact_abi_version_protocol_and_digests(self):
         rd.validate(lock())
+        independent_runtime = lock()
+        for abi in rd.ABIS:
+            independent_runtime['abis'][abi]['runtime_dependency']['tag'] = 'v0.9.9'
+        rd.validate(independent_runtime)
         for change in ('tag','runtime_tag','commit','abi','protocol','checksum','path'):
             value=lock()
             if change=='tag': value['tag']='latest'
-            if change=='runtime_tag': value['abis']['arm64-v8a']['runtime_dependency']['tag']='v0.9.9'
+            if change=='runtime_tag': value['abis']['arm64-v8a']['runtime_dependency']['tag']='latest'
             if change=='commit': value['source_commit']='main'
             if change=='abi': del value['abis']['armeabi-v7a']
             if change=='protocol': value['abis']['arm64-v8a']['protocol']=5

@@ -331,6 +331,40 @@ Java_java_awt_BDGraphics_methods[] =
     return accel, bdgraphics_c, bdgraphics_java
 
 
+def patch_bdj_jvm_options(bdj):
+    """Add Android cache tmpdir and C1-only JIT options to libbluray's JVM launcher."""
+    body = bdj.read_text()
+    tmpdir_before = '    option[n++].optionString = str_dup   ("-Djava.awt.headless=false");\n'
+    tmpdir_after = tmpdir_before + '''#ifdef __ANDROID__
+    /* The session owner supplies an account/disc-scoped cache directory. */
+    if (cfg->cache_root) {
+        option[n++].optionString = str_printf("-Djava.io.tmpdir=%s", cfg->cache_root);
+    }
+#endif
+'''
+    if body.count(tmpdir_before) != 1:
+        raise ValueError("Unexpected BD-J JVM option contract")
+    body = body.replace(tmpdir_before, tmpdir_after)
+
+    jit_before = '''    if (getenv("BDJ_JVM_DISABLE_JIT")) {
+        BD_DEBUG(DBG_CRIT | DBG_BDJ, "Disabling BD-J JIT\\n");
+        option[n++].optionString = str_dup("-Xint");
+    }
+'''
+    jit_after = jit_before + '''#ifdef __ANDROID__
+    else if (getenv("BDJ_JVM_C1_ONLY")) {
+        BD_DEBUG(DBG_BDJ, "Enabling BD-J C1-only JIT\\n");
+        option[n++].optionString = str_dup("-XX:TieredStopAtLevel=1");
+        option[n++].optionString = str_dup("-XX:ReservedCodeCacheSize=32m");
+        option[n++].optionString = str_dup("-XX:CICompilerCount=2");
+    }
+#endif
+'''
+    if body.count(jit_before) != 1:
+        raise ValueError("Unexpected BD-J JIT option contract")
+    bdj.write_text(body.replace(jit_before, jit_after))
+
+
 def verified_prefix(work, ndk, abi, lock):
     manifest = json.loads((work / "provenance.json").read_text())
     if (manifest.get("source_lock_sha256") != digest(lock) or manifest.get("abi") != abi
@@ -375,18 +409,10 @@ def main():
         raise SystemExit("Unexpected libbluray libtool SONAME contract")
     makefile.write_text(before.replace(old, "-avoid-version"))
     bdj = source / "src/libbluray/bdj/bdj.c"
-    body = bdj.read_text()
-    before = '    option[n++].optionString = str_dup   ("-Djava.awt.headless=false");\n'
-    after = before + '''#ifdef __ANDROID__
-    /* The session owner supplies an account/disc-scoped cache directory. */
-    if (cfg->cache_root) {
-        option[n++].optionString = str_printf("-Djava.io.tmpdir=%s", cfg->cache_root);
-    }
-#endif
-'''
-    if body.count(before) != 1:
-        raise SystemExit("Unexpected BD-J JVM option contract")
-    bdj.write_text(body.replace(before, after))
+    try:
+        patch_bdj_jvm_options(bdj)
+    except ValueError as error:
+        raise SystemExit(str(error))
     bluray = source / "src/libbluray/bluray.c"
     header = source / "src/libbluray/bluray.h"
     extension = ROOT / "scripts/native/bdj/checked_stream.inc"
