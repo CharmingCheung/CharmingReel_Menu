@@ -331,6 +331,57 @@ Java_java_awt_BDGraphics_methods[] =
     return accel, bdgraphics_c, bdgraphics_java
 
 
+def patch_bdj_uhd_video_size(source):
+    """Map UHD 2160p (0x08) in StreamInfo and guard null dimensions in VideoControl."""
+    def replace(path, old, new):
+        body = path.read_text()
+        if body.count(old) != 1:
+            raise ValueError("Unexpected BD-J UHD video size contract: " + path.name)
+        path.write_text(body.replace(old, new))
+
+    stream_info = source / "src/libbluray/bdj/java/org/videolan/StreamInfo.java"
+    replace(
+        stream_info,
+        """        case (byte)0x04:
+        case (byte)0x06:
+            width = 1920;
+            height = 1080;
+            break;
+        default:
+                return null;""",
+        """        case (byte)0x04:
+        case (byte)0x06:
+            width = 1920;
+            height = 1080;
+            break;
+        case (byte)0x08:
+            width = 3840;
+            height = 2160;
+            break;
+        default:
+                return null;""",
+    )
+
+    video_control = source / "src/libbluray/bdj/java/org/videolan/media/content/playlist/VideoControl.java"
+    replace(
+        video_control,
+        """    public Dimension getInputVideoSize() {
+        StreamInfo stream = getCurrentStream();
+        if (stream == null)
+            return new Dimension(0, 0);
+        return stream.getVideoSize();
+    }""",
+        """    public Dimension getInputVideoSize() {
+        StreamInfo stream = getCurrentStream();
+        if (stream == null)
+            return new Dimension(0, 0);
+        Dimension size = stream.getVideoSize();
+        return size != null ? size : new Dimension(0, 0);
+    }""",
+    )
+    return stream_info, video_control
+
+
 def patch_bdj_jvm_options(bdj):
     """Add Android cache tmpdir and C1-only JIT options to libbluray's JVM launcher."""
     body = bdj.read_text()
@@ -422,6 +473,7 @@ def main():
     header.write_text(header.read_text().replace(declaration, declaration + "\n\n/* Client extensions: atomic UO checks and navigation. */\nint bd_select_stream_checked(BLURAY *, uint32_t, uint32_t, uint32_t);\nint bd_menu_seekable(BLURAY *);\nint bd_seek_time_checked(BLURAY *, uint64_t);"))
     bluray.write_text(bluray.read_text() + "\n" + extension.read_text())
     patch_pg_dispatch(source)
+    stream_info, video_control = patch_bdj_uhd_video_size(source)
     graphics_accel, bdgraphics_c, bdgraphics_java = patch_bdj_graphics_accel(source)
     toolchain = args.ndk.resolve() / "toolchains/llvm/prebuilt/linux-x86_64"
     triple, _ = ABIS[args.abi]
@@ -446,6 +498,8 @@ def main():
                 "graphics_accel_sha256": digest(graphics_accel),
                 "bdgraphics_c_sha256": digest(bdgraphics_c),
                 "bdgraphics_java_sha256": digest(bdgraphics_java),
+                "stream_info_sha256": digest(stream_info),
+                "video_control_sha256": digest(video_control),
 
                 "dependencies_provenance_sha256": digest(args.dependencies_dir / "provenance.json")}
     (work / "provenance.json").write_text(json.dumps(manifest, indent=2) + "\n")
