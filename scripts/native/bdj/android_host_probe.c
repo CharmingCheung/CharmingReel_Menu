@@ -17,7 +17,7 @@
     X(bd_mouse_select) X(bd_set_scr) X(bd_init) X(bd_menu_call) X(bd_set_player_setting_str) X(bd_open_disc) X(bd_get_disc_info) \
     X(bd_menu_seekable) X(bd_seek_time_checked) X(bd_read_skip_still) \
     X(bd_register_overlay_proc) X(bd_register_argb_overlay_proc) X(bd_play) X(bd_read_ext) X(bd_user_input) X(bd_close) X(bd_open_stream) X(bd_open_files) \
-    X(bd_select_stream_checked) X(bd_get_playlist_info) X(bd_free_title_info) X(bd_set_player_setting)
+    X(bd_select_stream_checked) X(bd_get_playlist_info) X(bd_get_titles) X(bd_get_title_info) X(bd_free_title_info) X(bd_set_player_setting)
 #define DECLARE(name) static __typeof__(&name) probe_##name;
 BDJ_FUNCTIONS(DECLARE)
 #undef DECLARE
@@ -42,6 +42,8 @@ BDJ_FUNCTIONS(DECLARE)
 #define bd_open_stream (*probe_bd_open_stream)
 #define bd_open_files (*probe_bd_open_files)
 #define bd_get_playlist_info (*probe_bd_get_playlist_info)
+#define bd_get_titles (*probe_bd_get_titles)
+#define bd_get_title_info (*probe_bd_get_title_info)
 #define bd_free_title_info (*probe_bd_free_title_info)
 #define main disc_probe_main
 #include "disc_probe.c"

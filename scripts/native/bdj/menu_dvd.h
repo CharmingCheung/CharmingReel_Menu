@@ -4,6 +4,8 @@
  * feature subtitles (plane 0), never drawn buttons. */
 #include <dvdnav/dvdnav.h>
 #include <dvdnav/dvdnav_events.h>
+#include <dvdread/dvd_reader.h>
+#include <dvdread/ifo_read.h>
 #include <ctype.h>
 #include <stdarg.h>
 
@@ -14,7 +16,8 @@
     X(dvdnav_upper_button_select) X(dvdnav_lower_button_select) X(dvdnav_left_button_select) \
     X(dvdnav_right_button_select) X(dvdnav_button_activate) X(dvdnav_menu_call) \
     X(dvdnav_mouse_activate) X(dvdnav_still_skip) X(dvdnav_wait_skip) \
-    X(dvdnav_get_video_resolution) X(dvdnav_is_domain_vts) X(dvdnav_current_title_info) \
+    X(dvdnav_get_video_resolution) X(dvdnav_is_domain_vts) X(dvdnav_is_domain_vmgm) X(dvdnav_is_domain_vtsm) \
+    X(dvdnav_current_title_info) \
     X(dvdnav_get_audio_logical_stream) X(dvdnav_get_spu_logical_stream) \
     X(dvdnav_get_audio_attr) X(dvdnav_audio_stream_to_lang) X(dvdnav_spu_stream_to_lang) \
     X(dvdnav_get_active_audio_stream) X(dvdnav_get_active_spu_stream) \
@@ -22,6 +25,12 @@
 #define DVD_DECLARE(n) static __typeof__(&n) dvd_##n;
 DVD_API(DVD_DECLARE)
 #undef DVD_DECLARE
+
+static __typeof__(&DVDOpen) dvdread_DVDOpen;
+static __typeof__(&DVDOpenStream) dvdread_DVDOpenStream;
+static __typeof__(&DVDClose) dvdread_DVDClose;
+static __typeof__(&ifoOpen) dvdread_ifoOpen;
+static __typeof__(&ifoClose) dvdread_ifoClose;
 
 struct dvd_menu {
     dvdnav_t *nav;
@@ -48,8 +57,14 @@ struct dvd_menu {
 
 static int dvd_api(const char *root) {
     char name[PATH_MAX];
-    if (snprintf(name, sizeof(name), "%s/native/libdvdread.so", root) >= (int)sizeof(name) ||
-        !dlopen(name, RTLD_NOW | RTLD_GLOBAL)) return 0;
+    if (snprintf(name, sizeof(name), "%s/native/libdvdread.so", root) >= (int)sizeof(name)) return 0;
+    void *dvdread = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+    if (!dvdread) return 0;
+    *(void **)(&dvdread_DVDOpen) = dlsym(dvdread, "DVDOpen");
+    *(void **)(&dvdread_DVDOpenStream) = dlsym(dvdread, "DVDOpenStream");
+    *(void **)(&dvdread_DVDClose) = dlsym(dvdread, "DVDClose");
+    *(void **)(&dvdread_ifoOpen) = dlsym(dvdread, "ifoOpen");
+    *(void **)(&dvdread_ifoClose) = dlsym(dvdread, "ifoClose");
     if (snprintf(name, sizeof(name), "%s/native/libdvdnav.so", root) >= (int)sizeof(name)) return 0;
     void *library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
     if (!library) return 0;
@@ -446,6 +461,7 @@ static void dvd_menu_highlight(struct dvd_menu *d) {
     int32_t button = 0;
     dvdnav_highlight_area_t highlight = {0};
     int has_buttons = pci && (pci->hli.hl_gi.btn_ns & 63);
+    if (has_buttons) atomic_store(&menu_stream_no_menu, 0);
     int active = d->have_bitmap && has_buttons &&
         dvd_dvdnav_get_current_highlight(d->nav, &button) && button > 0 &&
         /* libdvdread nav_types.h: palette slot 0 selects; slot 1 activates.
@@ -705,6 +721,58 @@ static void dvd_menu_dispatch(struct dvd_menu *d, struct menu_input input) {
     atomic_store(input.key == 7 ? &menu_pointer_result : &menu_key_result, result == DVDNAV_STATUS_OK);
 }
 
+static int dvd_pgci_ut_has_cells(const pgci_ut_t *ut) {
+    if (!ut || !ut->lu) return 0;
+    for (int i = 0; i < (int)ut->nr_of_lus; i++) {
+        const pgcit_t *pgcit = ut->lu[i].pgcit;
+        if (!pgcit || !pgcit->pgci_srp) continue;
+        for (int j = 0; j < (int)pgcit->nr_of_pgci_srp; j++) {
+            const pgc_t *pgc = pgcit->pgci_srp[j].pgc;
+            if (pgc && pgc->nr_of_cells > 0) return 1;
+        }
+    }
+    return 0;
+}
+
+static int dvd_detect_no_menu(struct range_transport *source, const char *directory) {
+    if (!dvdread_DVDClose || !dvdread_ifoOpen || !dvdread_ifoClose) return 0;
+    dvd_reader_t *reader = NULL;
+    struct dvd_menu probe = {0};
+    dvd_reader_stream_cb rcb = {.pf_seek = dvd_menu_seek, .pf_read = dvd_menu_read};
+    if (directory) {
+        if (!dvdread_DVDOpen) return 0;
+        reader = dvdread_DVDOpen(directory);
+    } else if (source) {
+        if (!dvdread_DVDOpenStream) return 0;
+        probe.source = source;
+        reader = dvdread_DVDOpenStream(&probe, &rcb);
+    }
+    if (!reader) return 0;
+    int no_menu = 0;
+    ifo_handle_t *vmgi = dvdread_ifoOpen(reader, 0);
+    if (vmgi && vmgi->vmgi_mat) {
+        int has_menu = vmgi->vmgi_mat->vmgm_vobs > 0 && dvd_pgci_ut_has_cells(vmgi->pgci_ut);
+        uint16_t num_vts = vmgi->vmgi_mat->vmg_nr_of_title_sets;
+        if (!has_menu && num_vts > 0 && num_vts <= 32) {
+            int complete = 1;
+            for (int t = 1; t <= (int)num_vts && !has_menu; t++) {
+                ifo_handle_t *vtsi = dvdread_ifoOpen(reader, t);
+                if (!vtsi || !vtsi->vtsi_mat) {
+                    if (vtsi) dvdread_ifoClose(vtsi);
+                    complete = 0;
+                    break;
+                }
+                if (vtsi->vtsi_mat->vtsm_vobs > 0 && dvd_pgci_ut_has_cells(vtsi->pgci_ut)) has_menu = 1;
+                dvdread_ifoClose(vtsi);
+            }
+            if (complete && !has_menu) no_menu = 1;
+        }
+    }
+    if (vmgi) dvdread_ifoClose(vmgi);
+    dvdread_DVDClose(reader);
+    return no_menu;
+}
+
 static int dvd_menu_main(const char *root, struct range_transport *source, const char *directory) {
     if (!dvd_api(root)) { printf("DVD_MENU_API 0\n"); fflush(stdout); return 140; }
     struct dvd_menu *d = calloc(1, sizeof(*d));
@@ -738,7 +806,9 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
     }
     dvd_dvdnav_set_readahead_flag(d->nav, 0);
     dvd_dvdnav_set_PGC_positioning_flag(d->nav, 1);
-    printf("DVD_MENU_OPEN 1\n"); fflush(stdout);
+    int no_menu = dvd_detect_no_menu(source, directory);
+    atomic_store(&menu_stream_no_menu, no_menu);
+    printf("DVD_MENU_OPEN 1 no_menu=%d\n", no_menu); fflush(stdout);
     memset(&menu_tracks, 0, sizeof(menu_tracks));
     menu_stream_program = 1;
     atomic_store(&menu_running, 1);
@@ -796,6 +866,8 @@ static int dvd_menu_main(const char *root, struct range_transport *source, const
             case DVDNAV_BLOCK_OK: case DVDNAV_NAV_PACKET:
                 if (length != 2048) { result = 144; break; }
                 if (event == DVDNAV_NAV_PACKET) {
+                    if (dvd_dvdnav_is_domain_vmgm(d->nav) > 0 || dvd_dvdnav_is_domain_vtsm(d->nav) > 0)
+                        atomic_store(&menu_stream_no_menu, 0);
                     int prev_vts = d->in_vts, prev_title = d->title_number;
                     dvd_title_refresh(d);
                     if (d->in_vts != prev_vts || d->title_number != prev_title ||

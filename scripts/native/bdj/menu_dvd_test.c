@@ -97,8 +97,10 @@ int main(void) {
     dvd_dvdnav_get_current_nav_pci = test_dvd_pci;
     dvd_dvdnav_get_current_highlight = test_dvd_button;
     dvd_dvdnav_get_highlight_area = test_dvd_area;
+    atomic_store(&menu_stream_no_menu, 1);
     dvd_menu_highlight(d);
     assert(highlight_mode == 0 && menu_planes[1].visible[0] == 0xffffffffu);
+    assert(atomic_load(&menu_stream_no_menu) == 0);
     pthread_mutex_lock(&menu_lock); menu_close_plane(&menu_planes[1]); pthread_mutex_unlock(&menu_lock);
     /* No expired/unsupported request may execute a navigation operation. */
     atomic_store(&menu_stop, 0);

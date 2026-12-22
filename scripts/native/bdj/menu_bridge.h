@@ -195,6 +195,7 @@ static void menu_overlay(void *unused, const BD_ARGB_OVERLAY *event) {
             break;
         case BD_ARGB_OVERLAY_FLUSH:
             menu_flush_plane(p, event->pts);
+            if (event->plane == 1 && p->ready) atomic_store(&menu_stream_no_menu, 0);
             break;
     }
     pthread_mutex_unlock(&menu_lock);
@@ -383,8 +384,36 @@ Java_app_charmingreel_android_feature_playback_disc_DiscMenuNative_stopMenu(JNIE
     range_interrupt();
 }
 
+static int bd_detect_no_menu(BLURAY *disc) {
+#ifdef bd_get_disc_info
+    if (!probe_bd_get_disc_info) return 0;
+#endif
+    const BLURAY_DISC_INFO *info = bd_get_disc_info(disc);
+    if (!info) return 0;
+    if (info->no_menu_support || !info->top_menu_supported) return 1;
+    if (info->bdj_detected) return 0;
+#ifdef bd_get_titles
+    if (!probe_bd_get_titles || !probe_bd_get_title_info || !probe_bd_free_title_info) return 0;
+#endif
+    uint32_t titles = bd_get_titles(disc, TITLES_ALL, 0);
+    if (!titles || titles > 64) return 0;
+    for (uint32_t i = 0; i < titles; i++) {
+        BLURAY_TITLE_INFO *ti = bd_get_title_info(disc, i, 0);
+        if (!ti) return 0;
+        int has_ig = 0;
+        for (uint32_t c = 0; c < ti->clip_count && !has_ig; c++) {
+            if (ti->clips[c].ig_stream_count > 0) has_ig = 1;
+        }
+        bd_free_title_info(ti);
+        if (has_ig) return 0;
+    }
+    return 1;
+}
+
 static int menu_main(int argc, char **argv, struct range_transport *source) {
     if (argc != 5 || setenv("LIBBLURAY_CP", argv[3], 1)) return 2;
+    menu_stream_program = 0;
+    atomic_store(&menu_stream_no_menu, 0);
     BLURAY *disc = bd_init();
     if (!disc) return 3;
     bd_set_player_setting_str(disc, BLURAY_PLAYER_JAVA_HOME, argv[2]);
@@ -397,11 +426,11 @@ static int menu_main(int argc, char **argv, struct range_transport *source) {
 #endif
     opened=source ? bd_open_stream(disc,source,range_blocks) : bd_open_disc(disc,argv[1],NULL);
 #ifdef MENU_DVD_ENABLED
-    const BLURAY_DISC_INFO *detected=opened?bd_get_disc_info(disc):NULL;
     int try_dvd=source && !source->failed;
 #ifdef MENU_DIRECTORY_ENABLED
     if(directory_active)try_dvd=1;
 #endif
+    const BLURAY_DISC_INFO *detected=(try_dvd && opened)?bd_get_disc_info(disc):NULL;
     if(try_dvd && (!detected || !detected->bluray_detected)) {
         bd_close(disc);
         /* argv[1] is root/disc; derive only from the trusted host path. */
@@ -413,6 +442,10 @@ static int menu_main(int argc, char **argv, struct range_transport *source) {
     }
 #endif
     if (!opened) { bd_close(disc); return 4; }
+    int no_menu = bd_detect_no_menu(disc);
+    atomic_store(&menu_stream_no_menu, no_menu);
+    printf("BDJ_DISC_MENU_SUPPORT no_menu=%d\n", no_menu);
+    fflush(stdout);
     if (source) {
         const BLURAY_DISC_INFO *info = bd_get_disc_info(disc);
         printf("BDJ_RANGE_NAV_OPEN %u %u\n", info ? info->bdj_detected : 0, info ? info->bdj_handled : 0);
@@ -463,6 +496,9 @@ static int menu_main(int argc, char **argv, struct range_transport *source) {
         if (count < 0) {
             atomic_store(&menu_running, 0); menu_audio_clear(&audio); bd_close(disc);
             return atomic_load(&menu_stop) ? atomic_load(&menu_error) : 7;
+        }
+        if (event.event == BD_EVENT_POPUP && event.param != 0) {
+            atomic_store(&menu_stream_no_menu, 0);
         }
         int tracks_changed = 0;
         if (menu_stream_enabled) {

@@ -11,6 +11,8 @@
 #define MENU_STREAM_PACKETS 64
 #define MENU_STREAM_HEADER 80
 #define MENU_STREAM_MAGIC 0x43540000u
+#define MENU_STREAM_NO_MENU 0x4000u
+#include <stdatomic.h>
 #include <time.h>
 
 #define MENU_TRACKS 287
@@ -33,6 +35,7 @@ struct menu_stream_packet {
 };
 static struct menu_stream_packet menu_stream_packets[MENU_STREAM_PACKETS];
 static int menu_stream_head, menu_stream_count, menu_stream_enabled, menu_stream_program;
+static _Atomic int menu_stream_no_menu;
 static pthread_mutex_t menu_stream_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t menu_stream_space = PTHREAD_COND_INITIALIZER;
 
@@ -154,7 +157,8 @@ Java_app_charmingreel_android_feature_playback_disc_DiscMenuNative_nextStreamPac
     if (menu_stream_count) {
         struct menu_stream_packet *p = &menu_stream_packets[menu_stream_head];
         uint8_t header[MENU_STREAM_HEADER];
-        menu_stream_u32(header, MENU_STREAM_MAGIC | (menu_stream_program ? 0x8000u : 0) | p->event);
+        menu_stream_u32(header, MENU_STREAM_MAGIC | (menu_stream_program ? 0x8000u : 0) |
+            (atomic_load(&menu_stream_no_menu) ? MENU_STREAM_NO_MENU : 0) | p->event);
         menu_stream_u32(header + 4, p->param);
         menu_stream_u32(header + 8, (uint32_t)p->length);
         menu_stream_u32(header + 12, (uint32_t)p->audio_pid);
