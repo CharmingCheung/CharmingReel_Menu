@@ -41,7 +41,7 @@ static int64_t directory_file_read(BD_FILE_H *f,uint8_t *buffer,int64_t count) {
     if (count>h->size-h->position) count=h->size-h->position;
     int64_t done=0;
     while (done<count) {
-        size_t take=count-done>65536?65536:(size_t)(count-done);
+        size_t take=count-done>32768?32768:(size_t)(count-done);
         ssize_t got=pread64(h->fd,buffer+done,take,h->position);
         if (got<0 && errno==EINTR) continue;
         if (got<=0) return -1;
@@ -53,7 +53,11 @@ static int64_t directory_file_write(BD_FILE_H *f,const uint8_t *p,int64_t n) { (
 static BD_FILE_H *directory_open_file(void *opaque,const char *path) {
     struct directory_entry *entry=directory_find(opaque,path);if (!entry) return NULL;
     struct directory_handle *h=calloc(1,sizeof(*h));if (!h) return NULL;
-    h->fd=fcntl(entry->fd,F_DUPFD_CLOEXEC,0);if(h->fd<0){free(h);return NULL;}h->size=entry->size;
+    h->fd=fcntl(entry->fd,F_DUPFD_CLOEXEC,0);if(h->fd<0){free(h);return NULL;}
+#ifdef POSIX_FADV_RANDOM
+    (void)posix_fadvise(h->fd,0,0,POSIX_FADV_RANDOM);
+#endif
+    h->size=entry->size;
     h->api=(BD_FILE_H){.internal=h,.close=directory_file_close,.seek=directory_file_seek,.tell=directory_file_tell,
         .eof=directory_file_eof,.read=directory_file_read,.write=directory_file_write};return &h->api;
 }
@@ -80,7 +84,13 @@ static int directory_dvd_open(const char *path) {
         relative[used++]=*p;
     }
     relative[used]=0;
-    struct directory_entry *entry=directory_find(s,relative);return entry?fcntl(entry->fd,F_DUPFD_CLOEXEC,0):-1;
+    struct directory_entry *entry=directory_find(s,relative);
+    if(!entry)return -1;
+    int fd=fcntl(entry->fd,F_DUPFD_CLOEXEC,0);
+#ifdef POSIX_FADV_RANDOM
+    if(fd>=0)(void)posix_fadvise(fd,0,0,POSIX_FADV_RANDOM);
+#endif
+    return fd;
 }
 static void directory_free(struct directory_source *s) {
     if(!s)return;if(s->files)for(int i=0;i<s->count;i++)free(s->files[i].path);free(s->files);free(s->root);free(s);

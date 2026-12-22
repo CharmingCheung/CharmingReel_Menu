@@ -67,7 +67,10 @@ int main(void) {
     for (int x = 0; x < 4; x++) { assert(d->indices[x] == 1); assert(d->indices[x+4] == 2); }
     *d = fixture(); d->spu[4] = 0xf1; assert(!dvd_spu_decode(d)); /* run > row */
     *d = fixture(); d->spu[4] = 0; assert(!dvd_spu_decode(d)); /* truncated extended run */
-    *d = fixture(); d->spu[23] = 2; assert(!dvd_spu_decode(d)); /* y outside canvas */
+    *d = fixture(); d->spu[21] = 0; d->spu[22] = 0x20; d->spu[23] = 2; assert(!dvd_spu_decode(d)); /* sy outside canvas */
+    /* Shifted subtitle rect extending past bottom edge clips cleanly without overflow (common on NTSC DVDs). */
+    *d = fixture(); d->spu[21] = 0; d->spu[22] = 0x10; d->spu[23] = 2; /* sy=1, ey=2 on 4x2 */
+    assert(dvd_spu_decode(d) && d->sy == 1 && d->ey == 1 && d->indices[4] == 1 && d->indices[0] == 0);
     *d = fixture(); d->expected = 29; assert(!dvd_spu_decode(d)); /* missing command end */
     *d = fixture(); d->spu[5] = 0; assert(!dvd_spu_decode(d)); /* truncated second field */
     *d = fixture(); d->spu[11] = 8; assert(!dvd_spu_decode(d)); /* unknown command */
@@ -101,7 +104,51 @@ int main(void) {
     atomic_store(&menu_stop, 0);
     dvd_menu_dispatch(d, (struct menu_input){.key = 4, .deadline_ns = 0});
     assert(atomic_load(&menu_key_result) == 0);
+    /* DVD language mapping converts 2-letter ISO-639-1 to protocol v4 3-letter codes. */
+    assert(dvd_lang_iso3(('z' << 8) | 'h') == 0x7a686f);
+    assert(dvd_lang_iso3(('e' << 8) | 'n') == 0x656e67);
+    assert(dvd_lang_iso3(('j' << 8) | 'a') == 0x6a706e);
+    assert(dvd_lang_iso3(0xffffu) == 0);
+    /* Feature subtitle SPU with STA_DSP + STP_DSP preserves visible alpha and renders to plane 0. */
+    {
+        struct dvd_menu sub = {.width = 4, .height = 2, .expected = 36, .spu_enabled = 1, .spu_pts = 90000};
+        const uint8_t packet[] = {
+            0,36,0,6, 0x11,0x12,
+            0,0,0,30, 1, /* STA_DSP at delay 0, next=30 */
+            3,0x32,0x10, 4,0xff,0xf0,
+            5,0,0,3,0,0,1,
+            6,0,4,0,5,255,
+            0,100,0,30, 4,0x00,0x00, 2, 255 /* STP_DSP at delay 100 with zero alpha */
+        };
+        /* Patch packet size/control for exact offsets: seq0 at 6..29 (24 bytes), seq1 at 30..38 (9 bytes) */
+        (void)packet;
+        sub.expected = 39;
+        const uint8_t timed[] = {
+            0,39,0,6, 0x11,0x12,
+            0,0,0,30, 1,
+            3,0x32,0x10, 4,0xff,0xf0,
+            5,0,0,3,0,0,1,
+            6,0,4,0,5,255,
+            0,100,0,30, 4,0x00,0x00, 2, 255
+        };
+        memcpy(sub.spu, timed, sizeof(timed));
+        sub.clut[1] = 0xeb8080; sub.clut[2] = 0xeb8080;
+        sub.have_bitmap = dvd_spu_decode(&sub);
+        assert(sub.have_bitmap);
+        assert(sub.alpha == 0xfff0u);
+        assert(sub.spu_has_stop && sub.spu_stop_delay == 100);
+        menu_clock_enabled = 1; menu_clock_pts = 90000;
+        dvd_menu_present_subtitle(&sub);
+        assert(menu_planes[0].w == 4 && menu_planes[0].h == 2 && menu_planes[0].visible[0] == 0xffffffffu);
+        menu_clock_pts = 90000 + 100 * 1024;
+        pthread_mutex_lock(&menu_lock);
+        menu_present_due(&menu_planes[0]);
+        assert(menu_planes[0].visible[0] == 0u);
+        menu_close_plane(&menu_planes[0]);
+        pthread_mutex_unlock(&menu_lock);
+        menu_clock_enabled = 0; menu_clock_pts = -1;
+    }
     free(d);
-    puts("PASS: DVD SPU bounds, original pixels/colors, expired input");
+    puts("PASS: DVD SPU bounds, original pixels/colors, subtitles, languages, expired input");
     return 0;
 }
